@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Live HTML Preview with Export</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/codemirror.min.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: "Segoe UI", sans-serif;
+      overflow: hidden;
+      background-color: #f5f5f5;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+    #menu {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      background: #1f1f1f;
+      padding: 12px;
+      color: white;
+      flex-shrink: 0;
+      align-items: center;
+    }
+    button {
+      padding: 8px 18px;
+      background: #007bff;
+      color: white;
+      border: none;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 15px;
+      transition: background 0.3s ease;
+      user-select: none;
+    }
+    button:hover {
+      background: #0056b3;
+    }
+    #main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+    .CodeMirror {
+      width: 50%;
+      height: 100%;
+      background: #eee;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    iframe {
+      width: 50%;
+      border: none;
+      height: 100%;
+      background: #ffffff;
+    }
+    #bottom {
+      background: #1f1f1f;
+      color: #ccc;
+      text-align: center;
+      padding: 10px 0;
+      font-size: 14px;
+      flex-shrink: 0;
+      position: sticky;
+      bottom: 0;
+      width: 100%;
+      box-shadow: 0 -1px 5px rgba(0,0,0,0.3);
+    }
+    #bottom a {
+      color: #4ea1ff;
+      text-decoration: none;
+      font-weight: bold;
+      margin-left: 4px;
+    }
+    #bottom a:hover {
+      text-decoration: underline;
+    }
+    #fileInput { display: none; }
+    /* Search container & controls styling */
+    #searchBoxWrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #333;
+      padding: 4px 10px;
+      border-radius: 20px;
+      height: 36px;
+    }
+    #searchInput {
+      padding: 6px 12px;
+      border-radius: 18px;
+      border: none;
+      font-size: 14px;
+      width: 160px;
+      outline: none;
+    }
+    #searchInput::placeholder {
+      color: #bbb;
+    }
+    /* Stylish mini font look search button */
+    #btnSearch {
+      background: transparent;
+      border: 1.5px solid #0a84ff;
+      color: #0a84ff;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      line-height: 1;
+      user-select: none;
+    }
+    #btnSearch:hover {
+      background: #0a84ff;
+      color: #fff;
+    }
+    #btnPrev, #btnNext {
+      background: #555;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      font-size: 18px;
+      line-height: 28px;
+      text-align: center;
+      color: white;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.3s ease;
+      border: none;
+    }
+    #btnPrev:hover, #btnNext:hover {
+      background: #888;
+    }
+    #searchCount {
+      color: #ddd;
+      font-size: 13px;
+      min-width: 60px;
+      text-align: center;
+      user-select: none;
+      font-family: monospace;
+    }
+    /* Highlight search matches */
+    .cm-search-highlight {
+      background: yellow;
+      color: #000 !important;
+    }
+    .cm-search-current {
+      background: orange;
+      color: #000 !important;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="menu">
+    <button onclick="document.getElementById('fileInput').click()">📂 Import</button>
+    <button onclick="downloadHTML()">📤 Export</button>
+    <button onclick="undoEdit()">↩ Undo</button>
+    <button onclick="redoEdit()">↪ Redo</button>
+    <button onclick="copyHTML()">📋 Copy</button>
+    <button onclick="clearHTML()">🧹 Clear</button>
+    <button onclick="fullPreview()">🖥 Full Preview</button>
+
+    <div id="searchBoxWrap" style="margin-left:12px;">
+      <input type="text" id="searchInput" placeholder="Search..." autocomplete="off" />
+      <button id="btnSearch" title="Search">Search</button>
+      <button id="btnPrev" title="Previous Result">&#8593;</button>
+      <button id="btnNext" title="Next Result">&#8595;</button>
+      <div id="searchCount" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <input type="file" id="fileInput" accept=".html,.htm,.txt,.js,.css" />
+  </div>
+
+  <div id="main">
+    <textarea id="htmlInput" placeholder="Type or paste your HTML code here..."></textarea>
+    <iframe id="output"></iframe>
+  </div>
+
+  <div id="bottom">
+    Made by
+    <a href="https://linktr.ee/sanketdutta" target="_blank" rel="noopener noreferrer">Sanket</a>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/mode/htmlmixed/htmlmixed.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/mode/javascript/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/mode/css/css.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/addon/edit/closetag.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/addon/edit/closebrackets.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/addon/lint/lint.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/addon/lint/html-lint.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jshint/2.13.4/jshint.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/csslint/1.0.5/csslint.min.js"></script>
+  <!-- Codemirror search addon -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.9/addon/search/searchcursor.min.js"></script>
+
+  <script>
+    const input = document.getElementById("htmlInput");
+    const output = document.getElementById("output");
+    const fileInput = document.getElementById("fileInput");
+
+    function wrapHTML(content) {
+      return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Preview</title>
+</head>
+<body>
+${content}
+</body>
+</html>`;
+    }
+
+    function updatePreview() {
+      output.srcdoc = wrapHTML(editor.getValue());
+    }
+
+    // ---- Search functionality ----
+    let lastMarks = [];
+    let currentIndex = -1;
+    let resultsCount = 0;
+
+    function clearSearchHighlights() {
+      for (const mark of lastMarks) {
+        mark.clear();
+      }
+      lastMarks = [];
+      currentIndex = -1;
+      resultsCount = 0;
+      updateSearchCount();
+    }
+
+    function updateSearchCount() {
+      const counter = document.getElementById("searchCount");
+      if (resultsCount === 0) {
+        counter.textContent = "No results";
+      } else {
+        counter.textContent = (currentIndex + 1) + " of " + resultsCount;
+      }
+    }
+
+    function highlightSearchResults(query) {
+      clearSearchHighlights();
+      if (!query) return;
+
+      const cursor = editor.getSearchCursor(query, null, {caseFold: true});
+
+      // Store ranges first, then mark (this fixes mark.find() issues)
+      const ranges = [];
+      while (cursor.findNext()) {
+        ranges.push({from: cursor.from(), to: cursor.to()});
+      }
+
+      for (const range of ranges) {
+        const mark = editor.markText(range.from, range.to, {
+          className: 'cm-search-highlight'
+        });
+        lastMarks.push(mark);
+      }
+      resultsCount = lastMarks.length;
+
+      if (resultsCount > 0) {
+        currentIndex = 0;
+        markCurrentResult();
+        scrollToCurrent();
+      } else {
+        currentIndex = -1;
+      }
+      updateSearchCount();
+    }
+
+    function markCurrentResult() {
+      if (currentIndex < 0 || currentIndex >= lastMarks.length) return;
+
+      // First clear *all* marks and recreate uniformly with right classes
+      const positions = lastMarks.map(m => m.find()).filter(p => p !== null);
+      for (const mark of lastMarks) mark.clear();
+
+      lastMarks = positions.map((pos, i) => {
+        return editor.markText(pos.from, pos.to, {
+          className: i === currentIndex ? 'cm-search-current' : 'cm-search-highlight'
+        });
+      });
+    }
+
+    function scrollToCurrent() {
+      if (currentIndex < 0 || currentIndex >= lastMarks.length) return;
+      const pos = lastMarks[currentIndex].find();
+      if (!pos) return;
+      editor.scrollIntoView(pos.from, 100);
+      editor.setCursor(pos.from);
+      editor.focus();
+    }
+
+    function nextResult() {
+      if (resultsCount === 0) return;
+      currentIndex = (currentIndex + 1) % resultsCount;
+      markCurrentResult();
+      scrollToCurrent();
+      updateSearchCount();
+    }
+
+    function prevResult() {
+      if (resultsCount === 0) return;
+      currentIndex = (currentIndex - 1 + resultsCount) % resultsCount;
+      markCurrentResult();
+      scrollToCurrent();
+      updateSearchCount();
+    }
+
+    // ---- Main functions (same as user code) ----
+    function downloadHTML() {
+      const fullHTML = wrapHTML(editor.getValue());
+      const blob = new Blob([fullHTML], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "your-code.html";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function clearHTML() {
+      editor.setValue("");
+      updatePreview();
+      clearSearchHighlights();
+    }
+
+    function fullPreview() {
+      const fullHTML = wrapHTML(editor.getValue());
+      const url = URL.createObjectURL(new Blob([fullHTML], { type: "text/html" }));
+      window.open(url, "_blank");
+    }
+
+    function copyHTML() {
+      const text = editor.getValue();
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          alert("HTML code copied to clipboard!");
+        }).catch(() => {
+          fallbackCopy(text);
+        });
+      } else {
+        fallbackCopy(text);
+      }
+
+      function fallbackCopy(text) {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          const success = document.execCommand("copy");
+          if (success) alert("HTML code copied to clipboard!");
+          else alert("Copy failed, please copy manually.");
+        } catch (err) {
+          alert("Copy failed, please copy manually.");
+        }
+        document.body.removeChild(textarea);
+      }
+    }
+
+    function undoEdit() {
+      editor.undo();
+    }
+
+    function redoEdit() {
+      editor.redo();
+    }
+
+    // Handle file import
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const allowedTypes = ['text/html', 'text/plain', 'text/css', 'application/javascript', 'application/x-javascript', 'text/javascript'];
+      if (!allowedTypes.includes(file.type) && !file.name.match(/\.(html|htm|txt|js|css)$/i)) {
+        alert("Unsupported file type. Please select an HTML, JS, CSS, or TXT file.");
+        fileInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = e => {
+        editor.setValue(e.target.result);
+        updatePreview();
+        clearSearchHighlights();
+        fileInput.value = "";
+      };
+      reader.readAsText(file);
+    });
+
+    // Initialize CodeMirror editor
+    const editor = CodeMirror.fromTextArea(input, {
+      mode: "htmlmixed",
+      lineNumbers: true,
+      autoCloseTags: true,
+      autoCloseBrackets: true,
+      lint: true,
+      gutters: ["CodeMirror-lint-markers", "CodeMirror-linenumbers"],
+      lineWrapping: true,
+      theme: "default",
+      extraKeys: {
+        "Ctrl-Z": cm => cm.undo(),
+        "Ctrl-Y": cm => cm.redo(),
+        "Cmd-Z": cm => cm.undo(),
+        "Cmd-Y": cm => cm.redo()
+      }
+    });
+
+    // Placeholder manual implementation
+    function addPlaceholder(cm, text) {
+      const wrapper = cm.getWrapperElement();
+
+      const placeholderDiv = document.createElement("div");
+      placeholderDiv.style.position = "absolute";
+      placeholderDiv.style.zIndex = "5";
+      placeholderDiv.style.color = "#999";
+      placeholderDiv.style.pointerEvents = "none";
+      placeholderDiv.style.left = "50px";  // avoid gutter
+      placeholderDiv.style.top = "8px";
+      placeholderDiv.style.fontFamily = "monospace";
+      placeholderDiv.style.fontSize = "16px";
+      placeholderDiv.textContent = text;
+
+      wrapper.style.position = "relative";
+      wrapper.appendChild(placeholderDiv);
+
+      function update() {
+        if (cm.getValue().length === 0) {
+          placeholderDiv.style.display = "block";
+        } else {
+          placeholderDiv.style.display = "none";
+        }
+      }
+
+      cm.on("change", update);
+      update();
+    }
+
+    addPlaceholder(editor, "Type or paste your HTML/CSS/JAVA code here...");
+
+    editor.setValue("");
+    updatePreview();
+
+    editor.on("change", function() {
+      updatePreview();
+      clearSearchHighlights();
+    });
+
+    // Bind search UI events
+    const searchInput = document.getElementById('searchInput');
+    const btnSearch = document.getElementById('btnSearch');
+    const btnNext = document.getElementById('btnNext');
+    const btnPrev = document.getElementById('btnPrev');
+
+    // Search only on button click
+    btnSearch.addEventListener('click', () => {
+      highlightSearchResults(searchInput.value.trim());
+    });
+
+    btnNext.addEventListener('click', nextResult);
+    btnPrev.addEventListener('click', prevResult);
+
+    // Press Enter in input triggers search
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        highlightSearchResults(searchInput.value.trim());
+      }
+    });
+  </script>
+
+</body>
+</html>
